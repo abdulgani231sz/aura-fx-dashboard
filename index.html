@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GANI AURA FX — Hand Tracking AR</title>
+    <meta name="description" content="GANI AURA FX — An immersive hand-tracking augmented reality experience with neon effects, gestures, and reactive audio.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- MediaPipe Hands CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        /* ===========================
+           DESIGN TOKENS
+        =========================== */
+        :root {
+            --bg-color: #030308;
+            --text-color: #f0f0f5;
+            --glass-bg: rgba(12, 14, 28, 0.55);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --glass-blur: blur(20px);
+            --accent: #00ffcc;
+            --accent-glow: rgba(0, 255, 204, 0.35);
+            --panel-radius: 14px;
+            --font-display: 'Orbitron', monospace;
+            --font-body: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        /* ===========================
+           RESET
+        =========================== */
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: var(--font-body);
+            background: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+        /* ===========================
+           VIDEO & CANVAS LAYERS
+        =========================== */
+        .video-container {
+            position: absolute;
+            inset: 0;
+        }
+        .input_video {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 0;
+            filter: brightness(0.55) contrast(1.15) saturate(1.1);
+        }
+        #bgCanvas, #mainCanvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+        }
+        #bgCanvas  { z-index: 1; pointer-events: none; }
+        #mainCanvas { z-index: 5; pointer-events: none; }
+        /* ===========================
+           START OVERLAY
+        =========================== */
+        #startOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 200;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: var(--bg-color);
+            transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1),
+                        visibility 0.8s;
+        }
+        #startOverlay.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        /* Animated gradient orbs in start screen */
+        .orb {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(80px);
+            opacity: 0.5;
+            animation: orbFloat 8s ease-in-out infinite;
+        }
+        .orb-1 {
+            width: 400px; height: 400px;
+            background: radial-gradient(circle, #ff006e, transparent 70%);
+            top: 15%; left: 10%;
+            animation-delay: 0s;
+        }
+        .orb-2 {
+            width: 350px; height: 350px;
+            background: radial-gradient(circle, #00f0ff, transparent 70%);
+            bottom: 10%; right: 10%;
+            animation-delay: -3s;
+        }
+        .orb-3 {
+            width: 300px; height: 300px;
+            background: radial-gradient(circle, #8b5cf6, transparent 70%);
+            top: 50%; left: 55%;
+            animation-delay: -5s;
+        }
+        @keyframes orbFloat {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            25%      { transform: translate(30px, -40px) scale(1.1); }
+            50%      { transform: translate(-20px, 20px) scale(0.95); }
+            75%      { transform: translate(15px, 30px) scale(1.05); }
+        }
+        .start-title {
+            font-family: var(--font-display);
+            font-weight: 900;
+            font-size: clamp(2rem, 6vw, 4.5rem);
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            background: linear-gradient(135deg, #ff006e, #8b5cf6, #00f0ff, #00ffcc);
+            background-size: 300% 300%;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: gradShift 4s ease infinite;
+            margin-bottom: 12px;
+            position: relative;
+            z-index: 1;
+        }
+        @keyframes gradShift {
+            0%, 100% { background-position: 0% 50%; }
+            50%      { background-position: 100% 50%; }
+        }
+        .start-subtitle {
+            font-size: 0.95rem;
+            color: rgba(255,255,255,0.45);
+            letter-spacing: 2px;
+            margin-bottom: 48px;
+            position: relative;
+            z-index: 1;
+        }
+        .start-btn {
+            position: relative;
+            z-index: 1;
+            padding: 18px 52px;
+            font-family: var(--font-display);
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: white;
+            background: linear-gradient(135deg, #ff006e, #8b5cf6);
+            border: none;
+            border-radius: 40px;
+            cursor: pointer;
+            box-shadow: 0 0 30px rgba(139, 92, 246, 0.5),
+                        0 0 60px rgba(255, 0, 110, 0.25);
+            transition: transform 0.25s, box-shadow 0.25s;
+        }
+        .start-btn:hover {
+            transform: scale(1.06);
+            box-shadow: 0 0 40px rgba(139, 92, 246, 0.7),
+                        0 0 80px rgba(255, 0, 110, 0.4);
+        }
+        /* ===========================
+           HUD PANELS
+        =========================== */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            pointer-events: none;
+            transition: opacity 0.6s;
+        }
+        .panel {
+            background: var(--glass-bg);
+            backdrop-filter: var(--glass-blur);
+            -webkit-backdrop-filter: var(--glass-blur);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--panel-radius);
+            padding: 14px 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            min-width: 200px;
+        }
+        .panel-title {
+            font-family: var(--font-display);
+            font-size: 0.6rem;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: var(--accent);
+            margin-bottom: 10px;
+            opacity: 0.8;
+        }
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            font-size: 0.82rem;
+            color: rgba(255, 255, 255, 0.7);
+        }
+        .stat:last-child { margin-bottom: 0; }
+        .stat .val {
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: var(--accent);
+            text-shadow: 0 0 8px var(--accent-glow);
+            transition: color 0.3s;
+        }
+        /* Gesture display */
+        #gesture-display {
+            font-family: var(--font-display);
+            font-size: 1.1rem;
+            font-weight: 700;
+            text-align: center;
+            color: var(--accent);
+            text-shadow: 0 0 15px var(--accent-glow);
+            letter-spacing: 2px;
+            min-height: 1.4em;
+            transition: color 0.3s;
+        }
+        /* Quality bar */
+        .quality-bar {
+            width: 100%;
+            height: 3px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 2px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+        .quality-fill {
+            height: 100%;
+            background: var(--accent);
+            border-radius: 2px;
+            transition: width 0.5s;
+        }
+        /* ===========================
+           GESTURE GUIDE (bottom-left)
+        =========================== */
+        #gestureGuide {
+            position: absolute;
+            bottom: 80px;
+            left: 20px;
+            z-index: 10;
+            pointer-events: none;
+            transition: opacity 0.6s;
+        }
+        .guide-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.75rem;
+            color: rgba(255,255,255,0.45);
+            margin-bottom: 5px;
+        }
+        .guide-icon {
+            font-size: 1rem;
+            width: 22px;
+            text-align: center;
+        }
+        /* ===========================
+           THEME BAR
+        =========================== */
+        #themes {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            gap: 8px;
+            background: rgba(8, 10, 22, 0.65);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 36px;
+            padding: 8px 12px;
+            transition: opacity 0.6s;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 95vw;
+            box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+        }
+        .theme-btn {
+            position: relative;
+            background: rgba(255,255,255,0.04);
+            border: 1.5px solid rgba(255,255,255,0.06);
+            color: rgba(255,255,255,0.6);
+            padding: 8px 16px 8px 36px;
+            border-radius: 24px;
+            cursor: pointer;
+            transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            font-family: var(--font-body);
+            font-size: 0.78rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            pointer-events: auto;
+            overflow: hidden;
+        }
+        /* Animated gradient swatch */
+        .theme-btn::before {
+            content: '';
+            position: absolute;
+            left: 9px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--swatch-gradient);
+            background-size: 200% 200%;
+            animation: swatchSpin 3s linear infinite;
+            box-shadow: 0 0 8px var(--preview-color, white),
+                        0 0 2px var(--preview-color, white);
+            transition: box-shadow 0.35s, transform 0.35s;
+        }
+        /* Shimmer sweep on hover */
+        .theme-btn::after {
+            content: '';
+            position: absolute;
+            top: 0; left: -75%;
+            width: 50%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.12), transparent);
+            transform: skewX(-20deg);
+            transition: left 0.6s ease;
+            pointer-events: none;
+        }
+        .theme-btn:hover::after {
+            left: 130%;
+        }
+        .theme-btn:hover {
+            background: rgba(255,255,255,0.08);
+            border-color: rgba(255,255,255,0.15);
+            color: rgba(255,255,255,0.95);
+            transform: scale(1.06);
+            box-shadow: 0 0 20px rgba(255,255,255,0.06);
+        }
+        .theme-btn:hover::before {
+            box-shadow: 0 0 14px var(--preview-color, white),
+                        0 0 4px var(--preview-color, white);
+            transform: translateY(-50%) scale(1.15);
+        }
+        @keyframes swatchSpin {
+            0%   { background-position: 0% 50%; }
+            50%  { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        /* Active state — pulsing neon glow */
+        .theme-btn.active {
+            background: rgba(255,255,255,0.1);
+            border-color: var(--preview-color);
+            color: #fff;
+            box-shadow: 0 0 12px color-mix(in srgb, var(--preview-color) 40%, transparent),
+                        0 0 30px color-mix(in srgb, var(--preview-color) 20%, transparent),
+                        inset 0 0 12px color-mix(in srgb, var(--preview-color) 10%, transparent);
+            animation: activeGlow 2s ease-in-out infinite alternate;
+        }
+        .theme-btn.active::before {
+            box-shadow: 0 0 12px var(--preview-color),
+                        0 0 24px var(--preview-color);
+            animation: swatchSpin 2s linear infinite, swatchPulse 1.5s ease-in-out infinite alternate;
+        }
+        @keyframes activeGlow {
+            0%   { box-shadow: 0 0 12px color-mix(in srgb, var(--preview-color) 40%, transparent),
+                               0 0 30px color-mix(in srgb, var(--preview-color) 15%, transparent); }
+            100% { box-shadow: 0 0 18px color-mix(in srgb, var(--preview-color) 55%, transparent),
+                               0 0 45px color-mix(in srgb, var(--preview-color) 25%, transparent),
+                               inset 0 0 18px color-mix(in srgb, var(--preview-color) 15%, transparent); }
+        }
+        @keyframes swatchPulse {
+            0%   { transform: translateY(-50%) scale(1); }
+            100% { transform: translateY(-50%) scale(1.2); }
+        }
+        /* ===========================
+           THEME TRANSITION FLASH
+        =========================== */
+        #themeFlash {
+            position: fixed;
+            inset: 0;
+            z-index: 15;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.15s ease-out;
+            mix-blend-mode: screen;
+        }
+        #themeFlash.flash {
+            opacity: 1;
+            animation: flashFade 0.6s ease-out forwards;
+        }
+        @keyframes flashFade {
+            0%   { opacity: 0.7; }
+            100% { opacity: 0; }
+        }
+        .hidden { opacity: 0; pointer-events: none; }
+        /* ===========================
+           RESPONSIVE
+        =========================== */
+        @media (max-width: 600px) {
+            .panel { min-width: 160px; padding: 10px 14px; }
+            .stat { font-size: 0.75rem; }
+            #gesture-display { font-size: 0.9rem; }
+            .theme-btn { font-size: 0.7rem; padding: 6px 10px 6px 30px; }
+            .theme-btn::before { width: 14px; height: 14px; left: 7px; }
+            #themes { gap: 5px; padding: 6px 8px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- ==================== START OVERLAY ==================== -->
+    <div id="startOverlay">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+        <div class="orb orb-3"></div>
+        <h1 class="start-title">GANI AURA FX</h1>
+        <p class="start-subtitle">Hand Tracking &bull; Augmented Reality &bull; Neon FX</p>
+        <button class="start-btn" id="startBtn">Enter Experience</button>
+    </div>
+    <!-- ==================== VIDEO + CANVAS ==================== -->
+    <div class="video-container">
+        <video class="input_video" autoplay playsinline></video>
+        <canvas id="bgCanvas"></canvas>
+        <canvas id="mainCanvas"></canvas>
+    </div>
+    <!-- ==================== HUD ==================== -->
+    <div id="hud" class="hidden">
+        <div class="panel">
+            <div class="panel-title">System</div>
+            <div class="stat">Hands <span class="val" id="ui-hands">0</span></div>
+            <div class="stat">FPS <span class="val" id="ui-fps">0</span></div>
+            <div class="stat">Quality <span class="val" id="ui-quality">100%</span></div>
+            <div class="quality-bar"><div class="quality-fill" id="qualityFill" style="width:100%"></div></div>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Gesture</div>
+            <div id="gesture-display">WAITING…</div>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Metrics</div>
+            <div class="stat">Spread <span class="val" id="ui-spread">0%</span></div>
+            <div class="stat">Speed <span class="val" id="ui-speed">0</span></div>
+        </div>
+    </div>
+    <!-- ==================== GESTURE GUIDE ==================== -->
+    <div id="gestureGuide" class="hidden">
+        <div class="guide-item"><span class="guide-icon">🤏</span> Pinch — Shockwave</div>
+        <div class="guide-item"><span class="guide-icon">✌️</span> Peace — Fireworks</div>
+        <div class="guide-item"><span class="guide-icon">👊</span> Fist — Force Field</div>
+        <div class="guide-item"><span class="guide-icon">👆</span> Point — Laser Beam</div>
+        <div class="guide-item"><span class="guide-icon">🤘</span> Rock — Energy Burst</div>
+        <div class="guide-item"><span class="guide-icon">🖐️</span> Open — Aura Glow</div>
+    </div>
+    <!-- ==================== THEMES ==================== -->
+    <div id="themes" class="hidden">
+        <button class="theme-btn active" data-theme="Rainbow"  style="--preview-color:#ff3366; --swatch-gradient:linear-gradient(135deg,#ff3366,#ffcc00,#33ff99,#3366ff,#ff3366)">Rainbow</button>
+        <button class="theme-btn" data-theme="Cyberpunk" style="--preview-color:#00f0ff; --swatch-gradient:linear-gradient(135deg,#ff003c,#00f0ff,#ff003c)">Cyberpunk</button>
+        <button class="theme-btn" data-theme="Lava"      style="--preview-color:#ff4400; --swatch-gradient:linear-gradient(135deg,#ff2200,#ff8800,#ffcc00,#ff2200)">Lava</button>
+        <button class="theme-btn" data-theme="Ocean"     style="--preview-color:#00bfff; --swatch-gradient:linear-gradient(135deg,#003366,#00bfff,#00ffcc,#003366)">Ocean</button>
+        <button class="theme-btn" data-theme="Galaxy"    style="--preview-color:#b44dff; --swatch-gradient:linear-gradient(135deg,#6622cc,#b44dff,#ff66cc,#6622cc)">Galaxy</button>
+        <button class="theme-btn" data-theme="Aurora"    style="--preview-color:#00ff88; --swatch-gradient:linear-gradient(135deg,#00ff88,#00ccaa,#8855ff,#00ff88)">Aurora</button>
+        <button class="theme-btn" data-theme="NeonTokyo" style="--preview-color:#ff2d95; --swatch-gradient:linear-gradient(135deg,#ff2d95,#ff006e,#00ddff,#ff2d95)">Neon Tokyo</button>
+        <button class="theme-btn" data-theme="Frost"     style="--preview-color:#88ddff; --swatch-gradient:linear-gradient(135deg,#88ddff,#ffffff,#aaeeff,#88ddff)">Frost</button>
+        <button class="theme-btn" data-theme="Inferno"   style="--preview-color:#ff6600; --swatch-gradient:linear-gradient(135deg,#ff0000,#ff6600,#ffcc00,#ff0000)">Inferno</button>
+        <button class="theme-btn" data-theme="Phantom"   style="--preview-color:#9966ff; --swatch-gradient:linear-gradient(135deg,#9966ff,#330066,#44ffaa,#9966ff)">Phantom</button>
+    </div>
+    <!-- Theme transition flash overlay -->
+    <div id="themeFlash"></div>
+<!-- ==================== MAIN SCRIPT ==================== -->
+<script>
+"use strict";
+/* ======================================================
+   CONFIG & CONSTANTS
+   ====================================================== */
+const FINGER_TIPS = [4, 8, 12, 16, 20];
+const FINGER_PIPS = [3, 6, 10, 14, 18]; // For extension detection
+const FINGER_MCPS = [2, 5, 9, 13, 17];
+const MAX_TRAIL_LEN = 18;
+const MAX_PARTICLES = 600;
+const MAX_RIPPLES   = 20;
+/* ======================================================
+   THEMES — each returns an HSL/hex color string
+   ====================================================== */
+const themes = {
+    Rainbow:   (t, i, n) => `hsl(${(t * 80 + i * (360 / Math.max(n, 1))) % 360}, 100%, 62%)`,
+    Cyberpunk: (t, i)    => i % 2 === 0 ? `hsl(${340 + Math.sin(t)*10}, 100%, 55%)` : `hsl(${185 + Math.sin(t)*10}, 100%, 55%)`,
+    Lava:      (t, i)    => `hsl(${(8 + i * 8) % 40}, 100%, ${50 + Math.sin(t + i) * 12}%)`,
+    Ocean:     (t, i)    => `hsl(${190 + i * 18 + Math.sin(t) * 15}, 90%, ${55 + Math.sin(t + i) * 10}%)`,
+    Galaxy:    (t, i)    => `hsl(${260 + Math.sin(t * 1.5 + i) * 45}, 85%, 65%)`,
+    Aurora:    (t, i)    => `hsl(${130 + Math.sin(t + i * 0.7) * 50}, 90%, ${55 + Math.sin(t * 0.8) * 15}%)`,
+    NeonTokyo: (t, i)    => i % 2 === 0 ? `hsl(${330 + Math.sin(t)*15}, 100%, 58%)` : `hsl(${195 + Math.cos(t)*15}, 100%, 55%)`,
+    Frost:     (t, i)    => `hsl(${200 + i * 10 + Math.sin(t) * 12}, ${70 + Math.sin(t)*15}%, ${72 + Math.sin(t + i) * 10}%)`,
+    Inferno:   (t, i)    => `hsl(${15 + i * 7 + Math.sin(t) * 10}, 100%, ${48 + Math.sin(t + i) * 14}%)`,
+    Phantom:   (t, i)    => `hsl(${265 + Math.sin(t + i) * 25}, ${60 + Math.sin(t)*20}%, ${50 + Math.cos(t + i) * 18}%)`
+};
+const themeAccents = {
+    Rainbow: '#ff3366', Cyberpunk: '#00f0ff', Lava: '#ff4400', Ocean: '#00bfff',
+    Galaxy: '#b44dff', Aurora: '#00ff88', NeonTokyo: '#ff2d95', Frost: '#88ddff',
+    Inferno: '#ff6600', Phantom: '#9966ff'
+};
+/* ======================================================
+   DOM REFERENCES
+   ====================================================== */
+const videoElement = document.querySelector('.input_video');
+const bgCanvas   = document.getElementById('bgCanvas');
+const mainCanvas = document.getElementById('mainCanvas');
+const bgCtx      = bgCanvas.getContext('2d');
+const ctx        = mainCanvas.getContext('2d');
+const uiHands   = document.getElementById('ui-hands');
+const uiFps     = document.getElementById('ui-fps');
+const uiQuality = document.getElementById('ui-quality');
+const qualityFill = document.getElementById('qualityFill');
+const gestureDisp = document.getElementById('gesture-display');
+const uiSpread  = document.getElementById('ui-spread');
+const uiSpeed   = document.getElementById('ui-speed');
+/* ======================================================
+   GLOBAL STATE
+   ====================================================== */
+let W = window.innerWidth;
+let H = window.innerHeight;
+let time = 0;
+let lastTime = performance.now();
+let fps = 60;
+let framesThisSecond = 0;
+let lastFpsTime = performance.now();
+let currentTheme = 'Rainbow';
+let currentHands = [];
+let handVelocities = 0;
+// Adaptive quality (0.3 → 1.0)
+let quality = 1.0;
+// Gesture state per hand
+let gestureState = [{}, {}];
+let lastPinchState = [false, false];
+let gestureLabel = 'WAITING…';
+let gestureCooldown = 0;
+// Trail history: trailHistory[handIdx][fingerIdx] = [{x,y}, ...]
+let trailHistory = [[], []];
+for (let h = 0; h < 2; h++) {
+    trailHistory[h] = FINGER_TIPS.map(() => []);
+}
+// Matrix rain columns
+let matrixColumns = [];
+const fontSize = 15;
+/* ======================================================
+   OBJECT POOL — avoids GC pressure
+   ====================================================== */
+class Pool {
+    constructor(factory, max) {
+        this.factory = factory;
+        this.max = max;
+        this.pool = [];
+        this.active = [];
+    }
+    acquire() {
+        if (this.active.length >= this.max) return null;
+        const obj = this.pool.length > 0 ? this.pool.pop() : this.factory();
+        this.active.push(obj);
+        return obj;
+    }
+    release(obj) {
+        const idx = this.active.indexOf(obj);
+        if (idx !== -1) {
+            this.active.splice(idx, 1);
+            this.pool.push(obj);
+        }
+    }
+    forEach(fn) {
+        // Iterate backwards so releases during iteration are safe
+        for (let i = this.active.length - 1; i >= 0; i--) {
+            fn(this.active[i], i);
+        }
+    }
+    get length() { return this.active.length; }
+}
+const particlePool = new Pool(() => ({
+    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: '', size: 0, type: 'circle'
+}), MAX_PARTICLES);
+const ripplePool = new Pool(() => ({
+    x: 0, y: 0, radius: 0, maxRadius: 0, life: 0, color: '', lineWidth: 4
+}), MAX_RIPPLES);
+// Laser beams (transient per frame, no pool needed)
+let laserBeams = [];
+// Force fields (transient per frame)
+let forceFields = [];
+/* ======================================================
+   AUDIO ENGINE
+   ====================================================== */
+let audioCtx = null;
+let humOsc = null;
+let humGain = null;
+function initAudio() {
+    try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        // Continuous harmonic hum
+        humOsc  = audioCtx.createOscillator();
+        humGain = audioCtx.createGain();
+        humOsc.type = 'sine';
+        humOsc.frequency.value = 90;
+        humGain.gain.value = 0;
+        humOsc.connect(humGain).connect(audioCtx.destination);
+        humOsc.start();
+    } catch (e) {
+        console.warn('Web Audio API not available', e);
+    }
+}
+function playSound(type) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc  = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain).connect(audioCtx.destination);
+    switch (type) {
+        case 'zap':
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(800, now);
+            osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
+            gain.gain.setValueAtTime(0.4, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            osc.start(now); osc.stop(now + 0.15);
+            break;
+        case 'chime':
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1200, now);
+            osc.frequency.exponentialRampToValueAtTime(600, now + 0.25);
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            osc.start(now); osc.stop(now + 0.35);
+            break;
+        case 'thud':
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(60, now);
+            osc.frequency.exponentialRampToValueAtTime(30, now + 0.2);
+            gain.gain.setValueAtTime(0.35, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now); osc.stop(now + 0.3);
+            break;
+        case 'laser':
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(300, now);
+            osc.frequency.linearRampToValueAtTime(900, now + 0.05);
+            osc.frequency.linearRampToValueAtTime(300, now + 0.1);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc.start(now); osc.stop(now + 0.18);
+            break;
+        case 'burst':
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(500, now);
+            osc.frequency.exponentialRampToValueAtTime(100, now + 0.15);
+            gain.gain.setValueAtTime(0.3, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+            osc.start(now); osc.stop(now + 0.25);
+            break;
+    }
+}
+function updateHum(hands) {
+    if (!audioCtx || !humGain) return;
+    if (hands.length < 2) {
+        humGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
+        return;
+    }
+    const p1 = hands[0][8], p2 = hands[1][8];
+    const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    const proximity = 1 - Math.min(dist, 1);
+    humOsc.frequency.setTargetAtTime(90 + proximity * 350, audioCtx.currentTime, 0.08);
+    humGain.gain.setTargetAtTime(0.04 + proximity * 0.12, audioCtx.currentTime, 0.08);
+}
+/* ======================================================
+   MATH HELPERS
+   ====================================================== */
+const dist   = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const lerp   = (a, b, t) => a + (b - a) * t;
+const mapC   = (p) => ({ x: p.x * W, y: p.y * H });
+const randRange = (lo, hi) => lo + Math.random() * (hi - lo);
+/* ======================================================
+   GESTURE DETECTION
+   ====================================================== */
+// Determine which fingers are extended
+function getFingerStates(hand) {
+    // Returns [thumb, index, middle, ring, pinky] booleans
+    const extended = [];
+    // Thumb — use distance: if tip is farther from wrist than IP is
+    const wrist = hand[0];
+    extended.push(dist(hand[4], wrist) > dist(hand[3], wrist) * 1.1);
+    // Index through pinky — tip.y < pip.y means extended (since y goes downward)
+    for (let i = 1; i < 5; i++) {
+        const tipIdx = FINGER_TIPS[i];
+        const pipIdx = FINGER_PIPS[i];
+        extended.push(hand[tipIdx].y < hand[pipIdx].y);
+    }
+    return extended;
+}
+function classifyGesture(hand, handIdx) {
+    const [thumb, index, middle, ring, pinky] = getFingerStates(hand);
+    const pinchDist = dist(hand[4], hand[8]);
+    // Pinch: thumb and index tips very close
+    if (pinchDist < 0.05) return 'PINCH';
+    // Peace: index + middle extended, ring + pinky closed
+    if (index && middle && !ring && !pinky) return 'PEACE';
+    // Point: only index extended
+    if (index && !middle && !ring && !pinky) return 'POINT';
+    // Rock: index + pinky extended, middle + ring closed
+    if (index && !middle && !ring && pinky) return 'ROCK';
+    // Fist: all fingers closed
+    if (!index && !middle && !ring && !pinky) return 'FIST';
+    // Open hand: all extended
+    if (index && middle && ring && pinky) return 'OPEN';
+    return 'NONE';
+}
+function handleGestures() {
+    if (!currentHands.length) {
+        gestureLabel = 'WAITING…';
+        gestureDisp.innerText = gestureLabel;
+        return;
+    }
+    if (gestureCooldown > 0) gestureCooldown--;
+    currentHands.forEach((hand, idx) => {
+        const gesture = classifyGesture(hand, idx);
+        // ---- PINCH ----
+        const isPinching = gesture === 'PINCH';
+        if (isPinching && !lastPinchState[idx] && gestureCooldown <= 0) {
+            const mid = mapC({ x: (hand[4].x + hand[8].x) / 2, y: (hand[4].y + hand[8].y) / 2 });
+            createShockwave(mid, themes[currentTheme](time, 1, 1));
+            createShockwave(mid, themes[currentTheme](time, 3, 5)); // double ring
+            playSound('zap');
+            gestureLabel = '🤏 PINCH';
+            gestureCooldown = 15;
+        }
+        lastPinchState[idx] = isPinching;
+        // ---- PEACE → Fireworks ----
+        if (gesture === 'PEACE' && gestureCooldown <= 0) {
+            const center = mapC({
+                x: (hand[8].x + hand[12].x) / 2,
+                y: (hand[8].y + hand[12].y) / 2
+            });
+            createFirework(center);
+            playSound('chime');
+            gestureLabel = '✌️ PEACE';
+            gestureCooldown = 25;
+        }
+        // ---- FIST → Force Field ----
+        if (gesture === 'FIST') {
+            const palm = mapC(hand[9]); // middle MCP ≈ palm center
+            forceFields.push({ x: palm.x, y: palm.y, radius: 60 + Math.sin(time * 4) * 10 });
+            if (gestureState[idx].gesture !== 'FIST') {
+                playSound('thud');
+            }
+            gestureLabel = '👊 FORCE FIELD';
+        }
+        // ---- POINT → Laser Beam ----
+        if (gesture === 'POINT') {
+            const tip = mapC(hand[8]);
+            const mcp = mapC(hand[5]);
+            // Direction from MCP to TIP
+            const dx = tip.x - mcp.x;
+            const dy = tip.y - mcp.y;
+            const len = Math.hypot(dx, dy);
+            if (len > 1) {
+                const nx = dx / len;
+                const ny = dy / len;
+                laserBeams.push({
+                    x: tip.x, y: tip.y,
+                    nx, ny,
+                    length: Math.max(W, H),
+                    color: themes[currentTheme](time, idx, 2)
+                });
+            }
+            if (gestureState[idx].gesture !== 'POINT' && gestureCooldown <= 0) {
+                playSound('laser');
+                gestureCooldown = 10;
+            }
+            gestureLabel = '👆 LASER';
+        }
+        // ---- ROCK → Energy Burst ----
+        if (gesture === 'ROCK' && gestureCooldown <= 0) {
+            const p1 = mapC(hand[8]);
+            const p2 = mapC(hand[20]);
+            for (let j = 0; j < 15; j++) {
+                spawnParticle(p1.x, p1.y, randRange(-10, 10), randRange(-10, 10),
+                    themes[currentTheme](time, j, 15), randRange(2, 5));
+                spawnParticle(p2.x, p2.y, randRange(-10, 10), randRange(-10, 10),
+                    themes[currentTheme](time, j + 5, 15), randRange(2, 5));
+            }
+            playSound('burst');
+            gestureLabel = '🤘 ROCK';
+            gestureCooldown = 20;
+        }
+        // ---- OPEN HAND → gentle aura (handled in render) ----
+        if (gesture === 'OPEN') {
+            gestureLabel = '🖐️ AURA';
+        }
+        if (gesture === 'NONE') {
+            gestureLabel = '—';
+        }
+        gestureState[idx].gesture = gesture;
+    });
+    gestureDisp.innerText = gestureLabel;
+}
+/* ======================================================
+   EFFECT SPAWNERS
+   ====================================================== */
+function spawnParticle(x, y, vx, vy, color, size = 2) {
+    const p = particlePool.acquire();
+    if (!p) return;
+    p.x = x; p.y = y;
+    p.vx = vx; p.vy = vy;
+    p.life = 1.0;
+    p.color = color;
+    p.size = size;
+}
+function createShockwave(pos, color) {
+    const r = ripplePool.acquire();
+    if (!r) return;
+    r.x = pos.x; r.y = pos.y;
+    r.radius = 0;
+    r.maxRadius = 160 + Math.random() * 80;
+    r.life = 1.0;
+    r.color = color;
+    r.lineWidth = 4;
+}
+function createFirework(pos) {
+    const count = Math.floor(20 * quality);
+    for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const speed = 4 + Math.random() * 6;
+        spawnParticle(
+            pos.x, pos.y,
+            Math.cos(angle) * speed,
+            Math.sin(angle) * speed,
+            themes[currentTheme](time, i, count),
+            randRange(1.5, 4)
+        );
+    }
+    createShockwave(pos, '#ffffff');
+}
+/* ======================================================
+   TRAIL MANAGEMENT
+   ====================================================== */
+function updateTrails() {
+    currentHands.forEach((hand, hIdx) => {
+        FINGER_TIPS.forEach((tipIdx, fIdx) => {
+            const pt = mapC(hand[tipIdx]);
+            const trail = trailHistory[hIdx][fIdx];
+            trail.push({ x: pt.x, y: pt.y });
+            if (trail.length > MAX_TRAIL_LEN) trail.shift();
+        });
+    });
+    // Clear trails for missing hands
+    for (let h = currentHands.length; h < 2; h++) {
+        for (let f = 0; f < 5; f++) {
+            if (trailHistory[h][f].length > 0) {
+                trailHistory[h][f].shift(); // Gradually drain
+            }
+        }
+    }
+}
+/* ======================================================
+   BACKGROUND — Matrix Rain
+   ====================================================== */
+function initMatrix() {
+    const cols = Math.floor(W / fontSize);
+    matrixColumns = new Array(cols).fill(0).map(() => Math.random() * H / fontSize);
+}
+function drawBackground() {
+    // Fade previous frame
+    bgCtx.globalCompositeOperation = 'destination-out';
+    const fadeSpeed = 0.12 + Math.min(handVelocities * 8, 0.45);
+    bgCtx.fillStyle = `rgba(0,0,0,${fadeSpeed})`;
+    bgCtx.fillRect(0, 0, W, H);
+    bgCtx.globalCompositeOperation = 'source-over';
+    // Matrix rain
+    bgCtx.font = `${fontSize}px monospace`;
+    const speedMult = 1 + handVelocities * 80;
+    const drawProb = 0.92 + (1 - quality) * 0.06; // Skip more on low quality
+    for (let i = 0; i < matrixColumns.length; i++) {
+        if (Math.random() > drawProb) {
+            const char = String.fromCharCode(0x30A0 + Math.random() * 96);
+            const col = themes[currentTheme](time * 0.3, i % 8, 8);
+            bgCtx.fillStyle = col;
+            bgCtx.globalAlpha = 0.35 + Math.random() * 0.25;
+            bgCtx.fillText(char, i * fontSize, matrixColumns[i] * fontSize);
+        }
+        matrixColumns[i] += Math.random() * speedMult * 0.5;
+        if (matrixColumns[i] * fontSize > H && Math.random() > 0.92) {
+            matrixColumns[i] = 0;
+        }
+    }
+    bgCtx.globalAlpha = 1;
+}
+/* ======================================================
+   RENDER: PARTICLES & RIPPLES
+   ====================================================== */
+function renderPhysics() {
+    // Particles
+    particlePool.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.08; // gravity
+        p.vx *= 0.99;
+        p.life -= 0.018;
+        if (p.life <= 0) {
+            particlePool.release(p);
+        } else {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life * 0.9;
+            ctx.fill();
+        }
+    });
+    // Ripples / Shockwaves
+    ripplePool.forEach((r) => {
+        r.radius += (r.maxRadius - r.radius) * 0.12;
+        r.life -= 0.025;
+        if (r.life <= 0) {
+            ripplePool.release(r);
+        } else {
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = r.color;
+            ctx.lineWidth = r.lineWidth * r.life;
+            ctx.globalAlpha = r.life * 0.8;
+            ctx.stroke();
+        }
+    });
+    ctx.globalAlpha = 1;
+}
+/* ======================================================
+   RENDER: HAND EFFECTS
+   ====================================================== */
+function renderHands() {
+    currentHands.forEach((hand, hIdx) => {
+        const themeCol = themes[currentTheme](time, hIdx, 2);
+        // --- Skeleton ---
+        drawConnectors(ctx, hand, HAND_CONNECTIONS, { color: themeCol, lineWidth: 1.5 });
+        // --- Aura around palm ---
+        const palm = mapC(hand[9]);
+        const gesture = gestureState[hIdx]?.gesture;
+        const auraRadius = gesture === 'OPEN' ? 80 + Math.sin(time * 3) * 15 : 40;
+        const auraGrad = ctx.createRadialGradient(palm.x, palm.y, 0, palm.x, palm.y, auraRadius);
+        auraGrad.addColorStop(0, themeCol.replace(')', ', 0.2)').replace('hsl', 'hsla').replace('rgb', 'rgba'));
+        auraGrad.addColorStop(1, 'transparent');
+        ctx.beginPath();
+        ctx.arc(palm.x, palm.y, auraRadius, 0, Math.PI * 2);
+        ctx.fillStyle = auraGrad;
+        ctx.globalAlpha = gesture === 'OPEN' ? 0.6 : 0.3;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        // --- Fingertip glow & particle emission ---
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = themeCol;
+        FINGER_TIPS.forEach((tipIdx, fIdx) => {
+            const pt = mapC(hand[tipIdx]);
+            const tipCol = themes[currentTheme](time, fIdx, FINGER_TIPS.length);
+            // Glowing dot
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+            // Outer ring
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 8 + Math.sin(time * 5 + fIdx) * 2, 0, Math.PI * 2);
+            ctx.strokeStyle = tipCol;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            // Spark particles (throttled by quality)
+            if (Math.random() > 0.7 / quality) {
+                spawnParticle(pt.x, pt.y,
+                    randRange(-3, 3), randRange(-3, 3),
+                    tipCol, randRange(1, 2.5));
+            }
+        });
+        ctx.shadowBlur = 0;
+        // --- Finger Trails (ribbon) ---
+        FINGER_TIPS.forEach((_, fIdx) => {
+            const trail = trailHistory[hIdx][fIdx];
+            if (trail.length < 3) return;
+            const tipCol = themes[currentTheme](time, fIdx, FINGER_TIPS.length);
+            ctx.beginPath();
+            ctx.moveTo(trail[0].x, trail[0].y);
+            for (let t = 1; t < trail.length - 1; t++) {
+                const cpx = (trail[t].x + trail[t + 1].x) / 2;
+                const cpy = (trail[t].y + trail[t + 1].y) / 2;
+                ctx.quadraticCurveTo(trail[t].x, trail[t].y, cpx, cpy);
+            }
+            ctx.strokeStyle = tipCol;
+            ctx.lineWidth = 3;
+            ctx.globalAlpha = 0.5;
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+        });
+    });
+}
+/* ======================================================
+   RENDER: CROSS-HAND EFFECTS
+   ====================================================== */
+function renderCrossHand() {
+    if (currentHands.length < 2) return;
+    const h1 = currentHands[0];
+    const h2 = currentHands[1];
+    FINGER_TIPS.forEach((tipIdx, idx) => {
+        const pt1 = mapC(h1[tipIdx]);
+        const pt2 = mapC(h2[tipIdx]);
+        const d = dist(pt1, pt2);
+        const col = themes[currentTheme](time, idx, FINGER_TIPS.length);
+        // --- Multi-segment Lightning (when close) ---
+        if (d < 200 && Math.random() > 0.4) {
+            const segments = 5 + Math.floor(Math.random() * 4);
+            ctx.beginPath();
+            ctx.moveTo(pt1.x, pt1.y);
+            for (let s = 1; s < segments; s++) {
+                const t = s / segments;
+                const jitter = (1 - Math.abs(t - 0.5) * 2) * 60; // Max jitter at midpoint
+                const lx = lerp(pt1.x, pt2.x, t) + randRange(-jitter, jitter);
+                const ly = lerp(pt1.y, pt2.y, t) + randRange(-jitter, jitter);
+                ctx.lineTo(lx, ly);
+            }
+            ctx.lineTo(pt2.x, pt2.y);
+            ctx.strokeStyle = '#ffffff';
+            ctx.shadowBlur = 25;
+            ctx.shadowColor = col;
+            ctx.lineWidth = 2.5;
+            ctx.globalAlpha = 0.8;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1;
+        }
+        // --- Gradient energy line ---
+        ctx.beginPath();
+        ctx.moveTo(pt1.x, pt1.y);
+        ctx.lineTo(pt2.x, pt2.y);
+        const grad = ctx.createLinearGradient(pt1.x, pt1.y, pt2.x, pt2.y);
+        grad.addColorStop(0,   themes[currentTheme](time, idx, 5));
+        grad.addColorStop(0.5, themes[currentTheme](time, idx + 2, 5));
+        grad.addColorStop(1,   themes[currentTheme](time, idx + 4, 5));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = col;
+        ctx.globalAlpha = 0.6;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+    });
+    // --- Mandala star pattern ---
+    const allTips = FINGER_TIPS.map(t => mapC(h1[t]))
+                       .concat(FINGER_TIPS.map(t => mapC(h2[t])));
+    const cx = allTips.reduce((s, p) => s + p.x, 0) / 10;
+    const cy = allTips.reduce((s, p) => s + p.y, 0) / 10;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(time * 0.4);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+        const a = { x: allTips[i].x - cx, y: allTips[i].y - cy };
+        const b = { x: allTips[(i + 3) % 10].x - cx, y: allTips[(i + 3) % 10].y - cy };
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+    }
+    ctx.strokeStyle = themes[currentTheme](time, 0, 1);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.25;
+    ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+}
+/* ======================================================
+   RENDER: SPECIAL EFFECTS (Laser, Force Field)
+   ====================================================== */
+function renderSpecialEffects() {
+    // Laser Beams
+    laserBeams.forEach(beam => {
+        const endX = beam.x + beam.nx * beam.length;
+        const endY = beam.y + beam.ny * beam.length;
+        // Core beam
+        ctx.beginPath();
+        ctx.moveTo(beam.x, beam.y);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 30;
+        ctx.shadowColor = beam.color;
+        ctx.globalAlpha = 0.9;
+        ctx.stroke();
+        // Outer glow
+        ctx.beginPath();
+        ctx.moveTo(beam.x, beam.y);
+        ctx.lineTo(endX, endY);
+        ctx.strokeStyle = beam.color;
+        ctx.lineWidth = 6;
+        ctx.globalAlpha = 0.3;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+        // Spawn particles along beam
+        if (Math.random() > 0.6) {
+            const t = Math.random() * 0.3; // Particles near origin
+            spawnParticle(
+                beam.x + beam.nx * beam.length * t,
+                beam.y + beam.ny * beam.length * t,
+                randRange(-2, 2), randRange(-2, 2),
+                beam.color, 1.5
+            );
+        }
+    });
+    laserBeams = [];
+    // Force Fields
+    forceFields.forEach(ff => {
+        const grad = ctx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.radius);
+        const col = themes[currentTheme](time, 0, 1);
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(0.7, 'transparent');
+        grad.addColorStop(0.85, col.replace(')', ',0.15)').replace('hsl', 'hsla'));
+        grad.addColorStop(1, col.replace(')', ',0.35)').replace('hsl', 'hsla'));
+        ctx.beginPath();
+        ctx.arc(ff.x, ff.y, ff.radius, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.5;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        // Hex pattern on shield surface
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
+            const hx = ff.x + Math.cos(a + time * 2) * ff.radius * 0.7;
+            const hy = ff.y + Math.sin(a + time * 2) * ff.radius * 0.7;
+            ctx.beginPath();
+            ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.3;
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    });
+    forceFields = [];
+}
+/* ======================================================
+   RENDER: METRICS UPDATE
+   ====================================================== */
+function updateMetrics() {
+    if (currentHands[0]) {
+        const spread = dist(currentHands[0][8], currentHands[0][20]);
+        uiSpread.innerText = Math.min(Math.round(spread * 300), 100) + '%';
+    }
+    uiSpeed.innerText = Math.min(Math.round(handVelocities * 1000), 999);
+}
+/* ======================================================
+   ADAPTIVE QUALITY
+   ====================================================== */
+function updateQuality() {
+    if (fps < 22)       quality = Math.max(0.3, quality - 0.06);
+    else if (fps < 35)  quality = Math.max(0.3, quality - 0.02);
+    else if (fps > 50)  quality = Math.min(1.0, quality + 0.01);
+    else if (fps > 40)  quality = Math.min(1.0, quality + 0.005);
+    const pct = Math.round(quality * 100);
+    uiQuality.innerText = pct + '%';
+    qualityFill.style.width = pct + '%';
+}
+/* ======================================================
+   MAIN RENDER LOOP
+   ====================================================== */
+function renderLoop(timestamp) {
+    requestAnimationFrame(renderLoop);
+    const dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+    time += dt;
+    // FPS counter
+    framesThisSecond++;
+    if (timestamp > lastFpsTime + 1000) {
+        fps = framesThisSecond;
+        uiFps.innerText = fps;
+        framesThisSecond = 0;
+        lastFpsTime = timestamp;
+        updateQuality();
+    }
+    // --- Background ---
+    drawBackground();
+    // --- Main Canvas: fade for trails ---
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, 0, W, H);
+    // Additive blending for neon glow
+    ctx.globalCompositeOperation = 'screen';
+    // Physics
+    renderPhysics();
+    // Hand effects
+    if (currentHands.length > 0) {
+        updateTrails();
+        handleGestures();
+        renderHands();
+        renderCrossHand();
+        renderSpecialEffects();
+        updateMetrics();
+    } else {
+        gestureLabel = 'WAITING…';
+        gestureDisp.innerText = gestureLabel;
+    }
+    ctx.globalCompositeOperation = 'source-over';
+}
+/* ======================================================
+   MEDIAPIPE INITIALIZATION
+   ====================================================== */
+function initMediaPipe() {
+    const hands = new Hands({ locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+    }});
+    hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.65
+    });
+    hands.onResults((results) => {
+        if (!audioCtx) return;
+        const newHands = results.multiHandLandmarks || [];
+        uiHands.innerText = newHands.length;
+        // Velocity tracking
+        if (currentHands.length > 0 && newHands.length > 0) {
+            const oldP = currentHands[0][8];
+            const newP = newHands[0][8];
+            if (oldP && newP) {
+                handVelocities = lerp(handVelocities, dist(oldP, newP), 0.3);
+            }
+        } else {
+            handVelocities *= 0.9;
+        }
+        currentHands = newHands;
+        updateHum(currentHands);
+    });
+    const camera = new Camera(videoElement, {
+        onFrame: async () => {
+            await hands.send({ image: videoElement });
+        },
+        width: 1280,
+        height: 720,
+        facingMode: 'user'
+    });
+    camera.start();
+}
+/* ======================================================
+   RESIZE HANDLER
+   ====================================================== */
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    mainCanvas.width = W;
+    mainCanvas.height = H;
+    initMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+/* ======================================================
+   THEME SWITCHER — Dynamic with transition flash & sound
+   ====================================================== */
+const themeFlash = document.getElementById('themeFlash');
+function triggerThemeTransition(accent) {
+    // Radial gradient flash from center in the new theme color
+    themeFlash.style.background = `radial-gradient(circle at 50% 100%, ${accent}55 0%, transparent 70%)`;
+    themeFlash.classList.remove('flash');
+    // Force reflow to restart animation
+    void themeFlash.offsetWidth;
+    themeFlash.classList.add('flash');
+    // Play a short whoosh/morph sound
+    if (audioCtx) {
+        const now = audioCtx.currentTime;
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(400, now);
+        osc1.frequency.exponentialRampToValueAtTime(800, now + 0.08);
+        osc1.frequency.exponentialRampToValueAtTime(200, now + 0.2);
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(600, now);
+        osc2.frequency.exponentialRampToValueAtTime(1200, now + 0.06);
+        osc2.frequency.exponentialRampToValueAtTime(300, now + 0.18);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc1.start(now); osc1.stop(now + 0.28);
+        osc2.start(now); osc2.stop(now + 0.22);
+    }
+}
+document.querySelectorAll('.theme-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+        const target = e.currentTarget;
+        if (target.classList.contains('active')) return; // No-op if already active
+        document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
+        target.classList.add('active');
+        currentTheme = target.dataset.theme;
+        const accent = themeAccents[currentTheme] || '#00ffcc';
+        document.documentElement.style.setProperty('--accent', accent);
+        document.documentElement.style.setProperty('--accent-glow', accent + '55');
+        triggerThemeTransition(accent);
+    });
+});
+/* ======================================================
+   START
+   ====================================================== */
+document.getElementById('startBtn').addEventListener('click', () => {
+    document.getElementById('startOverlay').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('themes').classList.remove('hidden');
+    document.getElementById('gestureGuide').classList.remove('hidden');
+    initAudio();
+    initMediaPipe();
+    requestAnimationFrame(renderLoop);
+});
+</script>
+</body>
+</html>
